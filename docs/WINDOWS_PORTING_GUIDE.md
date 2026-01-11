@@ -625,6 +625,75 @@ const socketPath = options.socket || getSocketPath(id);
 await renderCanvas(kind, id, config, { socketPath, scenario });
 ```
 
+### Bug 7: Weather Canvas searchQuery Not Working
+
+**Symptom**: Weather canvas opened but showed "No weather data" for cities like Pittsburgh, Cupertino, and New York, even though the same cities worked when tested directly via API.
+
+**Root Cause**: The weather canvas's `searchQuery` config option triggers an async geocoding lookup on component mount, but there appears to be a race condition or initialization timing issue specific to the Windows spawning path. The search would silently fail without displaying results.
+
+**Investigation Process**:
+1. Weather worked for Tokyo (first test) but not subsequent cities
+2. Verified geocoding API worked via direct curl request:
+   ```bash
+   curl "https://geocoding-api.open-meteo.com/v1/search?name=Cupertino&count=1"
+   # Returned valid coordinates
+   ```
+3. Tested weather service directly with Bun - worked fine:
+   ```typescript
+   const results = await weatherService.searchLocations('Cupertino', 1);
+   // Returned: [{ name: "Cupertino", latitude: 37.323, ... }]
+   ```
+4. Issue was isolated to config passing via `searchQuery` in spawned canvas
+
+**Solution**: Bypass the `searchQuery` geocoding by pre-fetching coordinates and passing them directly via the `location` config option:
+
+```typescript
+// BEFORE (broken - searchQuery triggers async lookup that fails):
+bun run cli.ts spawn weather --config '{"searchQuery":"Cupertino"}'
+
+// AFTER (works - coordinates passed directly):
+bun run cli.ts spawn weather --config '{
+  "location": {
+    "id": 5341145,
+    "name": "Cupertino",
+    "latitude": 37.323,
+    "longitude": -122.03218,
+    "elevation": 72,
+    "country": "United States",
+    "admin1": "California",
+    "timezone": "America/Los_Angeles"
+  }
+}'
+```
+
+**Workaround Implementation**: When a user asks "show me weather in [city]", the controller (Claude Code) should:
+1. First lookup the city coordinates via the geocoding API
+2. Then spawn the weather canvas with the full `location` object
+
+```typescript
+// Controller-side workaround
+async function showWeather(city: string) {
+  // Step 1: Geocode the city
+  const response = await fetch(
+    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`
+  );
+  const data = await response.json();
+  const location = data.results[0];
+
+  // Step 2: Spawn with coordinates (not searchQuery)
+  await spawnCanvas("weather", "weather-1", JSON.stringify({ location }));
+}
+```
+
+**Why This Works**: The `location` config option sets the location directly without requiring async operations during component initialization. The weather data fetch then proceeds normally.
+
+**Status**: This is a workaround, not a fix. The underlying issue with `searchQuery` on Windows may be related to:
+- React useEffect timing differences in spawned processes
+- Network request timing during component mount
+- State initialization race conditions
+
+A proper fix would require debugging the weather canvas component's initialization sequence on Windows.
+
 ---
 
 ## Testing Strategy
