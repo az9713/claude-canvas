@@ -109,3 +109,11 @@ bun --hot ./index.ts
 ```
 
 For more information, read the Bun API docs in `node_modules/bun-types/docs/**.mdx`.
+
+---
+
+## Acknowledgments
+
+This project builds upon [BEARLY-HODLING/claude-canvas](https://github.com/BEARLY-HODLING/claude-canvas), which extends [dvdsgl/claude-canvas](https://github.com/dvdsgl/claude-canvas).
+
+Windows/Git Bash support was implemented by [Claude Code](https://claude.ai/claude-code) (Opus 4.5). See [docs/WINDOWS_PORTING_GUIDE.md](docs/WINDOWS_PORTING_GUIDE.md) for technical details.
